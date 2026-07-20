@@ -565,17 +565,23 @@ preflight) · `reserved_vocab.py` (reserved tail, derives its target from `CFG` 
 (lossless/UNK/byte/glitch gates) · `run_build.sh` (the build pipeline) · `report.py` (the report,
 including `--scorecard`) · `dashboard.py` (view-only localhost UI, §5).
 
-**Web-register ruler (§4a)** — `build_web_eval.py` (builds it) · `purge_web_eval.py`
-(contamination purge — run against any NEW corpus before trusting a web number from it) ·
-`verify_web_eval_disjoint.py` (measures document- vs passage-level overlap) ·
-`exp_web_contamination_control.py` (re-derives a delta on the contamination-clean subset).
+**Web-register ruler (§4a) — CONFIRMED MISSING FROM DISK, 2026-07-20.** `build_web_eval.py`,
+`purge_web_eval.py`, `verify_web_eval_disjoint.py`, `exp_web_contamination_control.py` are all
+referenced throughout this README and `HANDOVER.md` as if live, but **none of the four exist on
+disk** (checked directly, not inferred) — only stale `.pyc` bytecode for them survives in
+`__pycache__` (itself deleted 2026-07-20 as a cleanup pass; the `.pyc` filenames were recorded
+first, see git history / HANDOVER.md). `data_eval_web/` (the web ruler's data) still exists and
+is presumably still valid, but the tooling that built/purges/verifies it is gone — treat any
+future claim about the web ruler's contamination status as unverifiable until these are
+reconstructed or replaced.
 
 **Corpus mechanics** — `corpus_sample.py` (shard selection AND the trainer-memory predictor —
 read its docstring before touching shard naming or the mix) · `test_corpus_sample.py` (the one
-unit-tested module here; this selector has silently lied three times) ·
-`reconstruct_shard_manifest.py` (rebuilds `_shard_domains.json` with no re-gather; **pre-v7
-corpora only**) · `derive_weights_v5.py` (production-cost language-weight derivation).
-**`data_raw/_shard_domains.json` is required** — `select_shards` refuses to run without it.
+unit-tested module here; this selector has silently lied three times).
+`reconstruct_shard_manifest.py` and `derive_weights_v5.py` — **also confirmed missing from disk**,
+same status as the web-eval tools above. `reconstruct_shard_manifest.py` specifically means: if
+`data_raw/_shard_domains.json` (which `select_shards` refuses to run without) is ever lost, there
+is currently no surviving tool to rebuild it without a full re-gather.
 
 **Algorithm core** — `bpe_core.py` (custom BPE trainer, verified to reproduce the Rust trainer
 exactly — 2734/2734 merges in order; `train_bpe_parity`, §2's parity win; `train_superbpe`, §2's
@@ -583,20 +589,31 @@ SuperBPE curriculum. `python bpe_core.py` runs the self-test suite, hermetic, no
 ~14x slower than Rust, but tokenizer training is one-time, so this is a real research tool, not
 just a prototype).
 
-**Merge-policy research (built, measured, refuted — §2)** — `entropy_boundaries.py` ·
-`exp_merge_policy.py` · `exp_rust_native.py` · `exp_structural.py` · `exp_parity.py`
-(also hosts the SuperBPE sweep) · `exp_entropy_audit.py` · `exp_digits.py` · `exp_design.py`.
+**Merge-policy research (built, measured, refuted — §2) — ALL CONFIRMED MISSING FROM DISK,
+2026-07-20**: `entropy_boundaries.py`, `exp_merge_policy.py`, `exp_rust_native.py`,
+`exp_structural.py`, `exp_entropy_audit.py`, `exp_digits.py`, `exp_design.py` — none exist on
+disk (only stale `.pyc` remnants did, now also cleaned up). `exp_parity.py` (SuperBPE sweep) is
+the one survivor of this group and still works. The research conclusions these modules produced
+are still real and cited throughout §2 — the *tooling* to re-run or extend that research is what's
+gone, not the findings. This is a materially bigger loss than the "4 research modules" figure
+tracked elsewhere (memory, older HANDOVER entries): **13 modules total are confirmed missing**
+across the web-eval, corpus-mechanics, and merge-policy-research groups above — re-counted
+2026-07-20, correcting the earlier "4" figure.
 
 **Integration** — `model_init_hooks.py` (embedding init; assumes the §3 vocab layout) ·
 `dictionary_wrapper.py`.
 
-**`_superseded/`** — 26 archived files (`run_v2..v8.sh`, `report_v4..v8.py`, and a pre-2026-07-16
-"Legacy" pipeline generation). Kept for provenance only — **do not run them**; they hardcode a
-stale memory cap and lack every guard added since.
+**`_superseded/`** — also confirmed missing from disk (2026-07-20); previously described here as
+"26 archived files," now gone along with the rest. If it's needed again, it was never more than a
+provenance archive of pre-2026-07-16 pipeline generations — its loss doesn't affect the current
+build.
 
 **Env** — project-local `./.venv`, Python 3.14.4, `tokenizers` 0.22.2 (compiled wheel only, no
-Rust source on disk — measure its behaviour through the API), `transformers` 5.14.0. Not a git
-repo. Corpus backups: `_backup_v2/v3/v4/v6/v7corpus/`, `_backup_codeweighted/` (v7's is not
+Rust source on disk — measure its behaviour through the API), `transformers` 5.14.0. **A git repo
+now exists** (initialized 2026-07-20, first commit covers the current v11 state — previously this
+project had a `.gitignore` staged but zero actual commits, meaning the "not a git repo" note that
+used to live here was really "a git repo that was never actually used," which is functionally the
+same gap). Corpus backups: `_backup_v2/v3/v4/v6/v7corpus/`, `_backup_codeweighted/` (v7's is not
 reproducible — its gather code no longer exists; do not delete).
 
 ---
@@ -664,3 +681,57 @@ reproducible — its gather code no longer exists; do not delete).
 - `dictionary_out/quality_*.json` — every benchmark result, including field standings and (as of
   2026-07-18) bootstrap CIs and `integrity_ctx`.
 - `logs/` — every build's orchestrator/train/validate logs.
+
+---
+
+## 9. How to rebuild if code is lost again
+
+This already happened, more than once, to this exact project: builds v2–v10's artifacts and
+logs are gone, and **13 modules are confirmed missing from disk** (§6) — web-eval tooling,
+corpus-mechanics helpers, and nearly the entire merge-policy-research group, discovered via
+`__pycache__` bytecode remnants for `.py` files that no longer exist. None of this was
+reconstructed; it was disclosed and worked around (`v11` doesn't depend on the missing modules).
+
+**Prevention (do this, don't just read it):**
+- **Commit to git.** A real git repo now exists at this project's root (initialized 2026-07-20,
+  first commit covers the current, fully-verified `v11` state) — it did not meaningfully exist
+  before (a repo was `git init`'d and files were staged at some point, but **zero commits had
+  ever actually landed**, which is functionally the same as no history at all). Commit after
+  every build that changes `quality_*.json`'s verdict, not just at the end of a session.
+- `.gitignore` already correctly excludes `data_raw/`, `data_eval/`, `data_eval_web/` (large,
+  regenerable — reproduce via §5's gather commands) and backup/superseded snapshot dirs, while
+  deliberately **tracking `dictionary_out/`** — the actual trained artifacts and their
+  `quality_*.json` scores are the provable evidence this project's claims rest on; don't let a
+  future `.gitignore` edit accidentally exclude them.
+- If a module goes missing, the forensic trick that worked here: `__pycache__/*.pyc` filenames
+  survive even after their `.py` source is deleted (Python doesn't clean up orphaned bytecode).
+  `ls __pycache__/ | sed 's/\.cpython-.*\.pyc$//'` against what actually exists as `.py` on disk
+  is a fast way to discover exactly what's missing, before it's needed under pressure.
+
+**If it happens again — recovery order:**
+1. **Search before rewriting.** `git log`/`git show` (now that real history exists), this
+   machine's stray transcript-shaped files, `~/.claude/history.jsonl`, `~/.claude/sessions/`.
+   A surviving fragment is worth more than a clean rewrite of the same bug.
+2. **Check whether the missing piece is actually load-bearing for the current build first.**
+   Every one of the 13 modules found missing 2026-07-20 turned out to be either (a) superseded
+   research whose *conclusions* survive in §2/`HYDRA_WORDQUALITY_STATUS.md` even though the code
+   that produced them doesn't, or (b) tooling for a ruler (`data_eval_web/`) that the current
+   `v11` build doesn't depend on to run. Don't spend a session reconstructing something the
+   active pipeline doesn't actually need — `run_build.sh --dry-run` (§5) tells you fast whether
+   the core path is intact.
+3. **`HANDOVER.md`** is this project's disclosure log — read it for the most recent
+   session-by-session account of what changed, including any reconciliation between what a doc
+   claims and what's actually on disk (it already has one real precedent: a prior HANDOVER
+   falsely claimed "bootstrap CI/`integrity_ctx` verified" when no artifact ever had those keys;
+   that entry now shows the correction inline with a strikethrough rather than being silently
+   rewritten — follow that convention, don't erase a wrong claim, correct it visibly).
+4. **Validate before trusting anything reconstructed**: `./run_build.sh --tag <tag> --dry-run`
+   first (every guard, no real train), then `python bpe_core.py`'s self-test suite if
+   `bpe_core.py` itself was touched, then a real (small `--train-gb`) build before trusting any
+   `quality_*.json` number it produces. A reconstruction that imports cleanly is not the same as
+   a reconstruction that's correct — this project's own BUG C (memory predictor) and the GHOST_
+   RESERVE bug (§7) both would have imported and run without any error while being silently wrong.
+5. **Write the correction down where the next reader will actually see it** — a `CORRECTED
+   <date>` note at the point of the original wrong claim (this README's own §"Cold start"
+   paragraph is the template: it doesn't delete the superseded 12-tokenizer standing, it marks
+   it superseded and explains why), not a separate changelog nobody will cross-reference.

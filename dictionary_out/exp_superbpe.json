@@ -1,0 +1,72 @@
+{
+ "20000": {
+  "cost": {
+   "en": 162.15057012131518
+  },
+  "gini": null,
+  "worst_ratio": null,
+  "mean": 162.15057012131518,
+  "worst": "en",
+  "best": "en",
+  "n_merges": 49734,
+  "superwords": 14696,
+  "fusion_rate": 0.0036744692433315186,
+  "train_s": 177
+ },
+ "30000": {
+  "cost": {
+   "en": 162.1119540531935
+  },
+  "gini": null,
+  "worst_ratio": null,
+  "mean": 162.1119540531935,
+  "worst": "en",
+  "best": "en",
+  "n_merges": 49734,
+  "superwords": 14091,
+  "fusion_rate": 0.002412887658789298,
+  "train_s": 161
+ },
+ "37500": {
+  "cost": {
+   "en": 163.46278783239265
+  },
+  "gini": null,
+  "worst_ratio": null,
+  "mean": 163.46278783239265,
+  "worst": "en",
+  "best": "en",
+  "n_merges": 49734,
+  "superwords": 9685,
+  "fusion_rate": 0.0036138358286009293,
+  "train_s": 157
+ },
+ "45000": {
+  "cost": {
+   "en": 169.41840558383487
+  },
+  "gini": null,
+  "worst_ratio": null,
+  "mean": 169.41840558383487,
+  "worst": "en",
+  "best": "en",
+  "n_merges": 49734,
+  "superwords": 3924,
+  "fusion_rate": 0.0030581039755351682,
+  "train_s": 146
+ },
+ "50000": {
+  "cost": {
+   "en": 205.80397075185
+  },
+  "gini": null,
+  "worst_ratio": null,
+  "mean": 205.80397075185,
+  "worst": "en",
+  "best": "en",
+  "n_merges": 49734,
+  "superwords": 0,
+  "fusion_rate": 0.0,
+  "train_s": 53
+ }
+}

@@ -1,0 +1,20 @@
+# Environment
+.venv/
+__pycache__/
+*.pyc
+.idea/
+.claude/
+
+# Large regenerable corpora (reproduce via README §5 gather commands)
+data_raw/
+data_eval/
+data_eval_web/
+
+# Backups / superseded snapshots (large, not meant to be tracked)
+_smoke_backup/
+_stale_v4_24lang/
+_backup_*/
+_superseded/
+
+# Trained tokenizer artifacts are large but ARE the provable evidence this
+# project's claims rest on -- do NOT ignore dictionary_out/, track it.

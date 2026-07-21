@@ -3,13 +3,27 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class HydraConfig:
-    VOCAB_SIZE: int = 122_880  # 120k (120*1024): owner chose the 120k arm 2026-07-16 after
-                               # v4 measured it better on every winnable metric on BOTH evals
-                               # (this is the owner's stated ceiling — never exceed it).
+    VOCAB_SIZE: int = 92_160   # 90k (90*1024): reset 2026-07-20 after the multiling-dropped
+                               # scope change (corpus_langs.py/gather_corpus_big.py) made the
+                               # 120k ceiling's original justification (multilingual coverage at
+                               # a fixed vocab) no longer apply -- the 120k arm was never compared
+                               # against a vocab sweep under the NEW English/code/math mix. Owner
+                               # directed a 50k-90k sweep (dictionary_out/quality_sweep_*k.json,
+                               # run_vocab_sweep.sh) to find the right budget for this mix instead
+                               # of carrying the old number over. Result: tok1k, whole_word, fert,
+                               # and vocab_used were ALL monotonic favoring 90k across every point
+                               # tested (50/60/70/80/90k), on both the primary eval and the
+                               # web-register eval independently -- 50k-vs-90k tok1k gap confirmed
+                               # outside bootstrap noise (CIs [251.7,257.1] vs [245.2,250.8], no
+                               # overlap). HONEST CAVEAT: the trend never plateaued in-range, so
+                               # 90k is the best of the TESTED points, not a confirmed peak --the
+                               # owner capped the search at 90k, so it was not extended further.
                                # model_init_hooks derives ghost_start from this; a stale
                                # value points the embedding reserve at real merges (BUG 2).
-                               # Was 98_304 (96k) through v4; 96k builds remain reproducible
-                               # via train_dictionary.py --vocab 98304.
+                               # 120k (122_880) remains reproducible via --vocab 122880 for the
+                               # OLD multilingual mix (data_raw_v11_multiling_backup_20260720);
+                               # comparing it against this value would be cross-ruler nonsense
+                               # (different data_eval, see run_build.sh BASE_EVAL history).
     BYTE_VOCAB: int = 256
     SPECIAL_TOKENS: tuple = (
         "<|begin_of_text|>", "<|end_of_text|>", "<|pad|>", "<|unk|>",

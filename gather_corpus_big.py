@@ -23,7 +23,7 @@ from datasets import load_dataset
 # script, which executes its entire gather at module level. Importing this file re-runs the
 # gather and overwrites data_raw/data_eval; on 2026-07-16 that clobbered 69 shards mid-build.
 from corpus_langs import (CODE_LANGS, WIKI_LANGS, WIKI_LANG_WEIGHTS, DOMAIN_BUDGET_MB,
-                          FINEWEB2_CFG)
+                          MULTILING_BUDGET_MB, FINEWEB2_CFG)
 import corpus_filters as FILT
 
 # Register mix for multiling (2026-07-16). Each language draws HALF its budget from Wikipedia
@@ -42,12 +42,19 @@ def _multiling_sources():
         out.append(("HuggingFaceFW/fineweb-2", {"name": FINEWEB2_CFG[l]}, l))
     return out
 
-# Budgets REALLOCATE rather than grow. Established 2026-07-16: at a fixed 96k vocab more data
-# is not a lever -- v3 carried 8x v2's data and measured flat-to-slightly-worse on every
-# metric. So v4 spends the same total budget on language diversity instead of on redundant
-# English volume, which is the one lever the evidence still supports.
-# HYDRA_MULTILING=0 restores the v3 (English-only) mix for reproducibility.
-MULTILING = os.environ.get("HYDRA_MULTILING", "1") != "0"
+# CHANGED 2026-07-20 (maintainer directive): default flipped from multilingual to English-only.
+# The target model's current data mixture is English/code/math/tool-focused with no multilingual
+# component, so multilingual vocab capacity was competing for slots against domains the model
+# doesn't currently train on. Multilingual is now OPT-IN (HYDRA_MULTILING=1), additive on top of
+# DOMAIN_BUDGET_MB via MULTILING_BUDGET_MB (see corpus_langs.py) rather than a reallocation away
+# from it, so re-enabling it later for a scaled-up/multilingual target doesn't require relearning
+# what the English-only budgets should be.
+# Historical note (kept for provenance, no longer the rationale): budgets used to REALLOCATE
+# rather than grow -- established 2026-07-16, at a fixed 96k vocab more data is not a lever (v3
+# carried 8x v2's data and measured flat-to-slightly-worse on every metric) -- so v4 spent the
+# same total budget on language diversity instead of redundant English volume. That lesson (data
+# volume isn't a lever at fixed vocab) still holds; it's the MIX composition that changed.
+MULTILING = os.environ.get("HYDRA_MULTILING", "0") != "0"
 
 # (domain, sub_sources, text_fields, train_budget_MB, eval_docs, min_len)
 # sub_sources = list of (repo, kwargs); budget/eval split evenly across the list.
@@ -63,21 +70,46 @@ if MULTILING:
         ("code_reasoning", [("nvidia/OpenCodeReasoning", {"name": "split_0"}, "code_reasoning")], ["input", "output"], _B["code_reasoning"], 150, 200),
         ("web",            [("HuggingFaceFW/fineweb-edu", {"name": "sample-100BT"}, "web")], ["text"], _B["web"], 200, 400),
         ("wiki",           [("wikimedia/wikipedia", {"name": "20231101.en"}, "wiki")], ["text"], _B["wiki"], 120, 300),
-        ("multiling",      _multiling_sources(), ["text"], _B["multiling"], 480, 300),
+        ("multiling",      _multiling_sources(), ["text"], MULTILING_BUDGET_MB, 480, 300),
         ("textbooks",      [("HuggingFaceTB/cosmopedia", {"name": "web_samples_v2"}, "textbooks")], ["text"], _B["textbooks"], 200, 300),
         ("math_reasoning", [("open-r1/OpenR1-Math-220k", {}, "math_reasoning")], ["problem", "solution"], _B["math_reasoning"], 200, 100),
         ("tool",           [("glaiveai/glaive-function-calling-v2", {}, "tool")], ["system", "chat"], _B["tool"], 100, 100),
+        ("law",            [("common-pile/caselaw_access_project", {}, "law")], ["text"], _B["law"], 200, 300),
     ]
 else:
+    # CHANGED 2026-07-20: this branch used to hardcode its own budget numbers instead of reading
+    # corpus_langs.DOMAIN_BUDGET_MB -- exactly the "two sources of truth that can silently drift"
+    # shape every serious bug in this project has had (BUG 0's shard-domain mismatch, the GHOST_
+    # RESERVE bug). The MULTILING branch above already learned this lesson in v7; this branch
+    # never got the same fix, presumably because it was the less-used path. Now single-sourced
+    # from the same _B = DOMAIN_BUDGET_MB the sampler's DOMAIN_WEIGHTS is built from, so the
+    # gather and the trainer's mix can no longer disagree about what "English-only" means.
+    _B = DOMAIN_BUDGET_MB
+    # BUG FOUND + FIXED 2026-07-20 (surfaced live: crashed on first run with the new default --
+    # "ValueError: not enough values to unpack (expected 3, got 2)"). This branch's sub_sources
+    # tuples were missing their 3rd element (the sub-source label main()'s loop unpacks as `sub`,
+    # used for shard_domains/label_of() -- see main()'s comment on why domain alone isn't enough).
+    # The MULTILING branch above has always carried this element correctly; this branch never
+    # needed it to work before today because HYDRA_MULTILING defaulted to 1, so this branch was
+    # dead code -- same "the less-used path never learned the lesson" shape as the DOMAIN_BUDGET_MB
+    # fix just above. Labels mirror the multiling branch: sub = language for the multi-repo `code`
+    # entry, sub = domain name for every single-source entry.
     SPECS = [
-        ("code",           [("bigcode/the-stack-dedup", {"data_dir": f"data/{l}"}) for l in CODE_LANGS],
-                           ["content"], 600, 240, 200),
-        ("code_reasoning", [("nvidia/OpenCodeReasoning", {"name": "split_0"})], ["input", "output"], 400, 150, 200),
-        ("web",            [("HuggingFaceFW/fineweb-edu", {"name": "sample-100BT"})], ["text"], 650, 200, 400),
-        ("wiki",           [("wikimedia/wikipedia", {"name": "20231101.en"})], ["text"], 600, 200, 300),
-        ("textbooks",      [("HuggingFaceTB/cosmopedia", {"name": "web_samples_v2"})], ["text"], 600, 200, 300),
-        ("math_reasoning", [("open-r1/OpenR1-Math-220k", {})], ["problem", "solution"], 300, 200, 100),
-        ("tool",           [("glaiveai/glaive-function-calling-v2", {})], ["system", "chat"], 200, 100, 100),
+        ("code",           [("bigcode/the-stack-dedup", {"data_dir": f"data/{l}"}, l) for l in CODE_LANGS],
+                           ["content"], _B["code"], 240, 200),
+        ("code_reasoning", [("nvidia/OpenCodeReasoning", {"name": "split_0"}, "code_reasoning")], ["input", "output"], _B["code_reasoning"], 150, 200),
+        ("web",            [("HuggingFaceFW/fineweb-edu", {"name": "sample-100BT"}, "web")], ["text"], _B["web"], 200, 400),
+        ("wiki",           [("wikimedia/wikipedia", {"name": "20231101.en"}, "wiki")], ["text"], _B["wiki"], 200, 300),
+        ("textbooks",      [("HuggingFaceTB/cosmopedia", {"name": "web_samples_v2"}, "textbooks")], ["text"], _B["textbooks"], 200, 300),
+        ("math_reasoning", [("open-r1/OpenR1-Math-220k", {}, "math_reasoning")], ["problem", "solution"], _B["math_reasoning"], 200, 100),
+        ("tool",           [("glaiveai/glaive-function-calling-v2", {}, "tool")], ["system", "chat"], _B["tool"], 100, 100),
+        # NEW 2026-07-20 (owner directive: 40% general / 25% math+reasoning / 25% code+reasoning /
+        # 5% tool+reasoning / 5% law). common-pile/caselaw_access_project verified loadable this
+        # session (modern parquet format, US federal case law) -- several other legal-corpus
+        # candidates (pile-of-law/pile-of-law, joelniklaus/eurlex_resources) are script-based and
+        # no longer loadable under this datasets library version; free-law/Caselaw_Access_Project
+        # is gated.
+        ("law",            [("common-pile/caselaw_access_project", {}, "law")], ["text"], _B["law"], 200, 300),
     ]
 
 BUDGET_SCALE = float(os.environ.get("HYDRA_BUDGET_SCALE", "1.0"))

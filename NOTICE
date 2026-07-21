@@ -1,0 +1,13 @@
+Hydra Tokenizer
+Copyright 2026 Hydra AI (HydraAiM)
+
+This product includes software developed as part of the Hydra project
+(Mamba-hybrid SSM + MLP + MTP-head model).
+
+Licensed under the Apache License, Version 2.0. See LICENSE for the full
+license text.
+
+This repository does not redistribute any third-party training or
+evaluation text corpora. Scripts under this repository fetch such corpora
+at run time from their original sources (see README "Data sources"),
+each under its own publisher-specified license/terms.

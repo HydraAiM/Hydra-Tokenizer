@@ -94,10 +94,51 @@ WIKI_LANG_WEIGHTS = {
 # chose and that would have moved again the moment HYDRA_SHARD_MB changed. Same failure class as
 # BUG 0: the intended balance never actually reached the trainer. The mix is now a declared
 # parameter, enforced against byte targets and independent of shard size.
+# CHANGED 2026-07-20 (maintainer directive): drop `multiling` entirely and reallocate its 900MB
+# budget toward the domains that actually matter for the target model (English-only; code,
+# math/science reasoning, and tool-calling at the highest quality tier available, not breadth of
+# language coverage). Two effects, not one:
+#   1. Vocab capacity that was competing against 10 other languages' merges now competes only
+#      against the 6 domains below -- directly more slots available for code/math/tool patterns.
+#   2. This ALSO retires BUG C (the CJK trainer-memory bottleneck, this project's largest
+#      unresolved open item, see README/HANDOVER) as a non-issue for this build: every remaining
+#      domain is Latin-script/low-symbol-diversity, so the per-MB trainer RAM cost that made zh/ja
+#      12x more expensive than Python source no longer applies to anything in the mix.
+# Old multiling-inclusive budget kept below for provenance -- do not silently lose the history of
+# what this build used to optimize for:
+#   code 600, code_reasoning 300, web 400, wiki 250, multiling 900, textbooks 300,
+#   math_reasoning 300, tool 200  (total 3250)
+#   -> reallocated 2026-07-20 (multiling dropped, still opt-in above) to:
+#   code 900, code_reasoning 500, web 300, wiki 200, textbooks 500, math_reasoning 600,
+#   tool 350  (total 3350)
+# CHANGED 2026-07-20 (owner directive, same day, second reallocation): explicit top-level
+# ratios -- 40% general (web+wiki+textbooks), 25% math+reasoning, 25% code+reasoning, 5%
+# tool-calling+reasoning, 5% law (NEW domain). Total budget held at 3350MB (same scale already
+# calibrated: ~6G trainer peak at a 3.3GB train budget, comfortably under the 30G cap) --
+# only the SPLIT changed, not the total. Sub-splits within each bucket keep the previous
+# relative proportions (e.g. textbooks:wiki:web stayed ~55:18:27 of the "general" bucket) since
+# the owner specified the top-level ratios, not the internal split.
+#   general   1340MB (40.0%): web 370, wiki 240, textbooks 730
+#   code+reasoning 838MB (25.0%): code 540, code_reasoning 298
+#   math_reasoning 838MB (25.0%)
+#   tool      168MB (5.0%)
+#   law       166MB (5.0%) -- NEW. common-pile/caselaw_access_project (US federal case law,
+#             modern parquet format, verified loadable 2026-07-20 -- pile-of-law/pile-of-law and
+#             several other legal-corpus candidates are script-based and no longer loadable
+#             under this datasets library version; free-law/Caselaw_Access_Project is gated).
 DOMAIN_BUDGET_MB = {
-    "code": 600, "code_reasoning": 300, "web": 400, "wiki": 250,
-    "multiling": 900, "textbooks": 300, "math_reasoning": 300, "tool": 200,
+    "code": 540, "code_reasoning": 298, "web": 370, "wiki": 240,
+    "textbooks": 730, "math_reasoning": 838, "tool": 168, "law": 166,
 }
+
+# Multilingual is now opt-in (HYDRA_MULTILING=1), ADDITIVE on top of the budgets above, not a
+# reallocation away from them -- kept buildable for when the target model actually scales to
+# needing it (maintainer: "not to take out the architecture... but we should still build it for
+# when we do scale"), same reasoning applied here as to the model's MoE/MLA. Deliberately a
+# separate constant, not folded back into DOMAIN_BUDGET_MB/DOMAIN_WEIGHTS -- those are now the
+# single source of truth for the default English-focused mix, and multiling opting back in
+# should never silently change what "default" means.
+MULTILING_BUDGET_MB = 900
 
 # UNIT WARNING, read before tuning: DOMAIN_BUDGET_MB is CHARS (that is what the gather counts and
 # what the owner's mix was written in), but the trainer's budget, its RAM, and BPE itself are all

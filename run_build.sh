@@ -11,9 +11,9 @@
 # README §4, not re-pasted into a bash header nobody diffs.
 #
 # Usage:
-#   ./run_build.sh --tag v9 --train-gb 4          # train + bench + validate, tag = dictionary_v9_120k
-#   ./run_build.sh --tag v9 --train-gb 4 --vocab 122880
-#   ./run_build.sh --tag v9 --dry-run             # run every guard, skip the train
+#   ./run_build.sh --tag v12 --train-gb 4         # train + bench + validate, default 92160 vocab
+#   ./run_build.sh --tag sweep --train-gb 4 --vocab 61440   # tag = dictionary_sweep_60k
+#   ./run_build.sh --tag v12 --dry-run            # run every guard, skip the train
 #
 # Guards, in order, all of them fail LOUDLY and say WHY (each one exists because its absence
 # already cost this project a build):
@@ -30,21 +30,20 @@ PY=./.venv/bin/python
 mkdir -p logs   # 2026-07-20: logs/ was found deleted entirely (HANDOVER.md `-6`); every stage
                 # below writes here unconditionally and none of them created it themselves.
 
-TAG=""; TRAIN_GB=""; VOCAB=122880; DRY=0
-BASE_EVAL="_eval_baseline_v11"             # re-baselined 2026-07-20: _backup_v6corpus/ (the
-                                            # original v4/v6/v7/v8 reference) was found missing
-                                            # from disk during the publication audit (HANDOVER.md
-                                            # `-6`) -- Guard 3 was unconditionally aborting every
-                                            # build as a result (comparing data_eval's real
-                                            # fingerprint against md5("") from a `find` on a
-                                            # nonexistent dir). Re-pointed at a fresh snapshot of
-                                            # the CURRENT data_eval, which is what v11 (the current
-                                            # build) was actually scored on -- confirmed matching
-                                            # quality_v11_120k.json's `_eval.fingerprint`. This is
-                                            # a NEW baseline going forward, not a recovery of the
-                                            # old one; it restores the guard's real job (catch a
-                                            # silently-changed eval) without depending on lost
-                                            # history.
+# VOCAB default updated 2026-07-20: 90k (92160) won the 50k-90k sweep under the new
+# English/code/math mix (see dictionary_config.py's VOCAB_SIZE comment) -- was 122880, the old
+# multiling-mix ceiling, which is no longer this script's default target.
+TAG=""; TRAIN_GB=""; VOCAB=92160; DRY=0
+# RE-BASELINED A THIRD TIME 2026-07-20 (same day): owner reallocated the mix again (40% general
+# / 25% math+reasoning / 25% code+reasoning / 5% tool+reasoning / 5% law -- the new `law` domain,
+# common-pile/caselaw_access_project) -- an 8th domain again, but a DIFFERENT 8th domain than
+# v11's `multiling`, so `_eval_baseline_english_v1` (7 domains, no law) no longer matches either.
+# `_eval_baseline_law_v1` is a snapshot of data_eval taken right after this mix's first gather --
+# fresh source of truth for THIS mix, kept separate from BOTH prior baselines
+# (_eval_baseline_english_v1 for the 50k-90k sweep's 7-domain mix, _eval_baseline_v11 for the old
+# multilingual mix). Never diff quality_*.json across any of the three -- same discipline as the
+# existing Wikipedia-eval vs web-eval ruler split, now with a third ruler in the family.
+BASE_EVAL="_eval_baseline_law_v1"
 EN_EVAL="_backup_v3corpus/data_eval"       # v3's English+code eval = the cost side
 WEB_EVAL="data_eval_web"                   # held-out WEB register (build_web_eval.py), v9+
 while [ $# -gt 0 ]; do
@@ -59,7 +58,11 @@ done
 [ -n "$TAG" ] || { echo "ABORT: --tag required (e.g. --tag v9)"; exit 2; }
 [ -n "$TRAIN_GB" ] || { echo "ABORT: --train-gb required"; exit 2; }
 
-NAME="${TAG}_120k"
+# CHANGED 2026-07-20: NAME used to hardcode "_120k" regardless of $VOCAB -- a 50k-90k sweep run
+# through this would have every build silently mislabeled dictionary_<tag>_120k.json no matter
+# what vocab it actually trained, making the sweep's own output indistinguishable from itself.
+# Derived from the vocab actually passed in, same "single source of truth" fix as Guard 4 above.
+NAME="${TAG}_$(( VOCAB / 1024 ))k"
 OUT="dictionary_out/dictionary_${NAME}.json"
 LOG="logs/run_${TAG}_orchestrator.log"
 exec >>"$LOG" 2>&1
@@ -124,7 +127,7 @@ fi
 HYDRA_TRAIN_GB="$TRAIN_GB" HYDRA_MEM_CAP="$MEM_CAP" $PY - <<'EOF' || { echo "PREFLIGHT FAILED; abort"; exit 1; }
 import glob, os, sys
 from corpus_sample import select_shards, estimate_trainer_peak_gb
-from corpus_langs import WIKI_LANGS
+from corpus_langs import WIKI_LANGS, DOMAIN_BUDGET_MB
 gb = float(os.environ["HYDRA_TRAIN_GB"]); cap = float(os.environ["HYDRA_MEM_CAP"])
 sel, tot, bd = select_shards(sorted(glob.glob("data_raw/*.txt")), gb, detail=True)
 dom = {}
@@ -134,13 +137,20 @@ print("selection @ %.2fGB: %d shards / %.2fGB" % (gb, len(sel), tot/1e9))
 for k, v in sorted(dom.items(), key=lambda kv: -kv[1]):
     print("   %-16s %5.2fGB (%4.1f%%)" % (k, v/1e9, 100*v/tot))
 ml = {s: b for (d, s), b in bd.items() if d == "multiling"}
-print("   multiling: " + ", ".join("%s=%.0fMB" % (s, b/1e6)
-                                   for s, b in sorted(ml.items(), key=lambda kv: -kv[1])))
-if len(dom) != 8:
-    sys.exit("ABORT: expected 8 domains, got %d: %s" % (len(dom), sorted(dom)))
-zero = [l for l in WIKI_LANGS if ml.get(l, 0) <= 0]
-if zero:
-    sys.exit("ABORT: %s got ZERO bytes -- BUG B has regressed" % zero)
+if ml:
+    print("   multiling: " + ", ".join("%s=%.0fMB" % (s, b/1e6)
+                                       for s, b in sorted(ml.items(), key=lambda kv: -kv[1])))
+# CHANGED 2026-07-20: domain-set check used to hardcode `!= 8`, a relic of the
+# always-multilingual mix. Multiling is now opt-in (HYDRA_MULTILING), so the expected set is
+# derived from corpus_langs.DOMAIN_BUDGET_MB (the single source of truth for the default mix)
+# plus "multiling" only when it actually shows up in the gathered corpus -- never a bare count.
+expected = set(DOMAIN_BUDGET_MB) | ({"multiling"} if "multiling" in dom else set())
+if set(dom) != expected:
+    sys.exit("ABORT: expected domains %s, got %s" % (sorted(expected), sorted(dom)))
+if "multiling" in dom:
+    zero = [l for l in WIKI_LANGS if ml.get(l, 0) <= 0]
+    if zero:
+        sys.exit("ABORT: %s got ZERO bytes -- BUG B has regressed" % zero)
 est, sym, off = estimate_trainer_peak_gb(sel)
 print("   predicted trainer peak ~%.1fG (symbol %.1fG) vs %.0fG cap" % (est, sym, cap))
 print("   drivers: " + ", ".join("%s=%.2f" % (n, g) for n, g in off[:4]))
@@ -213,7 +223,10 @@ echo "validate $NAME rc=$? -> $(grep -c '^\[PASS\]' logs/validate_${NAME}.log) P
 # --- GUARD 6: a build identical to an earlier one means the corpus never reached the trainer.
 # This is not paranoia: dictionary_v5_120k came out byte-identical to v4_120k and the report
 # printed "flat" on every metric for three builds before anyone noticed.
-for prev in dictionary_out/dictionary_v*_120k.json; do
+# CHANGED 2026-07-20: glob used to be hardcoded `dictionary_v*_120k.json`, which silently
+# excluded every non-"v"-tagged / non-120k build (e.g. a vocab-sweep tag) from this check --
+# exactly the class of build most likely to accidentally repeat a prior run's params.
+for prev in dictionary_out/dictionary_*.json; do
   [ "$prev" = "$OUT" ] && continue
   if cmp -s "$OUT" "$prev"; then
     echo "!!! $NAME is BYTE-IDENTICAL to $(basename "$prev") -- the corpus did not reach the"
@@ -221,4 +234,8 @@ for prev in dictionary_out/dictionary_v*_120k.json; do
   fi
 done
 echo "=== ALL DONE $(date -Is) ==="
-echo "Verdict: python report.py $NAME --vs v7_120k"
+# CHANGED 2026-07-20: used to hardcode "--vs v7_120k" -- a build scored under a different mix's
+# eval (Guard 3 would have already aborted a mismatched one, but the hint itself was stale for
+# any tag family that isn't the old multilingual v-series). Print the field/scorecard views
+# instead, which don't assume a specific prior tag exists.
+echo "Verdict: python report.py $NAME --field   (or --scorecard, or --vs <other-tag-from-this-mix>)"

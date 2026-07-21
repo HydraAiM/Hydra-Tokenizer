@@ -15,6 +15,18 @@ _smoke_backup/
 _stale_v4_24lang/
 _backup_*/
 _superseded/
+data_raw_v11_multiling_backup_*/
+data_eval_v11_multiling_backup_*/
+data_raw_sweep7domain_backup_*/
+data_eval_sweep7domain_backup_*/
+
+# Eval-baseline snapshots: raw third-party/scraped text (court opinions, code,
+# web, wiki) copied out for ruler-drift checks. Never publish this text --
+# reproduce via the gather + baseline-snapshot commands in README §3.
+_eval_baseline_*/
+
+# Orchestrator/stage logs: transient, regenerable by re-running run_build.sh; never tracked
+logs/
 
 # Trained tokenizer artifacts are large but ARE the provable evidence this
 # project's claims rest on -- do NOT ignore dictionary_out/, track it.

@@ -95,8 +95,23 @@ hf = PreTrainedTokenizerFast(
                                "<|indent|>", "<|dedent|>", "<|newline|>"],
     model_max_length=131072, padding_side="right")
 hf.clean_up_tokenization_spaces = False
-hf.save_pretrained(os.path.join(os.path.dirname(args.out), "hf_hydra_dictionary"))
-print("exported HF tokenizer -> hf_hydra_dictionary/", flush=True)
+# CHANGED 2026-07-20: this used to hardcode "hf_hydra_dictionary" regardless of --out/tag --
+# every build via train_dictionary.py exported to the SAME directory, so the 50k-90k vocab sweep
+# (5 builds through this same code path) silently overwrote v11's HF export 5 times over, ending
+# with the 90k sweep build sitting where v11's export used to be. Caught because the file was
+# git-tracked (`git diff` showed a 122380-vocab export replaced by a 91660-vocab one) and restored
+# via `git checkout` -- on an untracked path this would have been a silent, permanent loss, the
+# same shape as this project's other "shared path two builds can collide on" bugs. Derived from
+# --out's basename so distinct tags/vocabs can never collide again.
+# NOTE: dashboard.py's playground still points at the fixed "hf_hydra_dictionary" name for its
+# "current ship build" pointer -- that is now a separate, unfixed staleness risk (a build under a
+# new tag no longer updates what the dashboard shows) -- flagged, not fixed here.
+_hf_name = os.path.splitext(os.path.basename(args.out))[0]
+if _hf_name.startswith("dictionary_"):
+    _hf_name = _hf_name[len("dictionary_"):]
+hf_dir = os.path.join(os.path.dirname(args.out), f"hf_{_hf_name}")
+hf.save_pretrained(hf_dir)
+print(f"exported HF tokenizer -> {hf_dir}/", flush=True)
 
 if not args.no_reserve and args.vocab == CFG.VOCAB_SIZE:
     print("verifying vocab layout against model_init_hooks assumptions:", flush=True)

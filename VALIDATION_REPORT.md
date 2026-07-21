@@ -1,8 +1,8 @@
 # Hydra Tokenizer Validation
 
-tokenizer: `dictionary_out/dictionary_v11_120k.json`  vocab=122880
+tokenizer: `dictionary_out/dictionary_law80k_80k.json`  vocab=81920
 
-[PASS] lossless roundtrip (all eval) — 1690/1690 exact
+[PASS] lossless roundtrip (all eval) — 1490/1490 exact
 [PASS] zero UNK across eval — 0 UNK tokens
 [PASS] adversarial roundtrip — 9/9
 [PASS] byte coverage 256/256 — 256/256
@@ -12,6 +12,6 @@ tokenizer: `dictionary_out/dictionary_v11_120k.json`  vocab=122880
 [PASS] deterministic encoding
 [PASS] no empty tokens
 [PASS] no duplicate ids
-[PASS] glitch-token audit — pathological={'control': 0, 'long_alnum': 0, 'alnum_repeat': 25} (examples control=[] long_alnum=[] alnum_repeat=['9999999', '88888888', '000000000000'])
+[PASS] glitch-token audit — pathological={'control': 9, 'long_alnum': 1, 'alnum_repeat': 42} (examples control=["'\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00'", "' \\x1b['", "'\\x1b['"] long_alnum=['00000000000000000000'] alnum_repeat=['XXXXXXX', '000000000000', 'ffffffffffff'])
 
 ## Result: ALL CRITICAL CHECKS PASSED
